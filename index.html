@@ -1,1 +1,637 @@
 
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MiCine TV</title>
+  <script src="https://cdn.jsdelivr.net/npm/hls.js@1/dist/hls.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0d1117;
+      color: #f0f6fc;
+      font-family: Arial, Helvetica, sans-serif;
+      overflow-x: hidden;
+    }
+
+    /* Barra superior */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 28px;
+      background: #161b22;
+      border-bottom: 2px solid #21262d;
+    }
+    .brand {
+      font-size: 26px;
+      font-weight: bold;
+      color: #38bdf8;
+    }
+    .nav {
+      display: flex;
+      gap: 14px;
+    }
+    .btn {
+      background: #21262d;
+      color: #e6edf3;
+      border: 3px solid transparent;
+      border-radius: 8px;
+      padding: 10px 20px;
+      font-size: 18px;
+      cursor: pointer;
+    }
+    .btn.active {
+      background: #1f6feb;
+      color: #ffffff;
+    }
+
+    /* Foco bien visible para control remoto de TV */
+    .focusable:focus, .btn:focus, input:focus {
+      outline: none;
+      border-color: #38bdf8 !important;
+      background-color: #1c2d41;
+    }
+
+    main {
+      padding: 20px 28px;
+    }
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 16px;
+      font-size: 16px;
+      color: #8b949e;
+    }
+    .pager {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+
+    /* Grilla compatible con navegadores antiguos y nuevos de Smart TV */
+    .grid {
+      display: flex;
+      flex-wrap: wrap;
+    }
+    .card {
+      width: 23.5%;
+      margin: 0.75%;
+      background: #161b22;
+      border: 3px solid #21262d;
+      border-radius: 10px;
+      padding: 12px;
+      text-align: center;
+      cursor: pointer;
+    }
+    .thumb {
+      width: 100%;
+      height: 110px;
+      background: #0d1117;
+      border-radius: 6px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      margin-bottom: 10px;
+      font-size: 32px;
+    }
+    .thumb img {
+      max-width: 90%;
+      max-height: 95px;
+      object-fit: contain;
+    }
+    .card-title {
+      font-size: 17px;
+      font-weight: bold;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .card-sub {
+      font-size: 13px;
+      color: #8b949e;
+      margin-top: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Panel de configuración de listas */
+    .config-box {
+      max-width: 780px;
+      background: #161b22;
+      border: 2px solid #21262d;
+      border-radius: 10px;
+      padding: 22px;
+    }
+    .config-box label {
+      display: block;
+      font-size: 16px;
+      margin: 14px 0 6px;
+      color: #c9d1d9;
+    }
+    .config-box input {
+      width: 100%;
+      padding: 12px;
+      font-size: 16px;
+      border-radius: 6px;
+      border: 3px solid #30363d;
+      background: #0d1117;
+      color: #ffffff;
+    }
+    .presets {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-top: 12px;
+    }
+
+    /* Reproductor a pantalla completa */
+    #playerOverlay {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: #000000;
+      z-index: 999;
+    }
+    #videoEl {
+      width: 100%;
+      height: 100%;
+      background: #000000;
+    }
+    #playerHud {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      padding: 20px 32px;
+      background: rgba(0, 0, 0, 0.82);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    #hudTitle { font-size: 24px; font-weight: bold; }
+    #hudStatus { font-size: 16px; color: #38bdf8; margin-top: 4px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="brand" id="brandName">MiCine TV</div>
+    <div class="nav">
+      <button class="btn focusable active" id="tabTv" tabindex="0">📺 TV en Vivo</button>
+      <button class="btn focusable" id="tabMovies" tabindex="0">🎬 Películas</button>
+      <button class="btn focusable" id="tabConfig" tabindex="0">⚙ Listas</button>
+    </div>
+  </header>
+
+  <main>
+    <div id="catalogView">
+      <div class="status-bar">
+        <div id="infoText">Cargando...</div>
+        <div class="pager">
+          <button class="btn focusable" id="btnPrev" tabindex="0">◀ Anterior</button>
+          <span id="pageText">1 / 1</span>
+          <button class="btn focusable" id="btnNext" tabindex="0">Siguiente ▶</button>
+        </div>
+      </div>
+      <div class="grid" id="grid"></div>
+    </div>
+
+    <div id="configView" class="hidden">
+      <div class="config-box">
+        <h2>Configurar listas M3U</h2>
+        <label for="tvUrlInput">Lista M3U de TV en Vivo:</label>
+        <input id="tvUrlInput" class="focusable" type="text" tabindex="0" />
+
+        <div class="presets">
+          <button class="btn focusable preset-btn" tabindex="0" data-url="https://iptv-org.github.io/iptv/countries/cl.m3u">Chile (iptv-org)</button>
+          <button class="btn focusable preset-btn" tabindex="0" data-url="https://iptv-org.github.io/iptv/languages/spa.m3u">Español (iptv-org)</button>
+          <button class="btn focusable preset-btn" tabindex="0" data-url="https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8">Free-TV Mundial</button>
+        </div>
+
+        <label for="movieUrlInput">Lista M3U de Películas (déjalo vacío para usar cine clásico de Internet Archive):</label>
+        <input id="movieUrlInput" class="focusable" type="text" tabindex="0" placeholder="https://... (opcional)" />
+
+        <div style="margin-top: 18px;">
+          <button class="btn active focusable" id="btnSaveConfig" tabindex="0">Guardar y cargar</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <div id="playerOverlay">
+    <video id="videoEl" autoplay playsinline></video>
+    <div id="playerHud">
+      <div>
+        <div id="hudTitle">Reproduciendo...</div>
+        <div id="hudStatus">Conectando...</div>
+      </div>
+      <button class="btn focusable" id="btnClosePlayer" tabindex="0">Volver (Atrás)</button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================
+    // 1. CAMBIA AQUÍ EL NOMBRE DE TU WEB TV
+    // =========================================================
+    var APP_NAME = "MiCine TV";
+
+    // Lista M3U inicial para TV (puedes cambiarla aquí o desde "Listas")
+    var DEFAULT_TV_M3U = "https://iptv-org.github.io/iptv/countries/cl.m3u";
+    var PAGE_SIZE = 20;
+
+    document.title = APP_NAME;
+    document.getElementById("brandName").textContent = APP_NAME;
+
+    var state = {
+      tab: "tv",
+      items: [],
+      page: 0,
+      tvUrl: localStorage.getItem("tv_m3u") || DEFAULT_TV_M3U,
+      movieUrl: localStorage.getItem("movie_m3u") || "",
+      hls: null,
+      hudTimer: null,
+      lastFocused: null
+    };
+
+    var gridEl = document.getElementById("grid");
+    var infoText = document.getElementById("infoText");
+    var pageText = document.getElementById("pageText");
+    var catalogView = document.getElementById("catalogView");
+    var configView = document.getElementById("configView");
+    var playerOverlay = document.getElementById("playerOverlay");
+    var videoEl = document.getElementById("videoEl");
+    var hudEl = document.getElementById("playerHud");
+    var hudTitle = document.getElementById("hudTitle");
+    var hudStatus = document.getElementById("hudStatus");
+
+    document.getElementById("tvUrlInput").value = state.tvUrl;
+    document.getElementById("movieUrlInput").value = state.movieUrl;
+
+    function setActiveTab(tab) {
+      state.tab = tab;
+      state.page = 0;
+      document.getElementById("tabTv").classList.toggle("active", tab === "tv");
+      document.getElementById("tabMovies").classList.toggle("active", tab === "movies");
+      document.getElementById("tabConfig").classList.toggle("active", tab === "config");
+
+      if (tab === "config") {
+        catalogView.classList.add("hidden");
+        configView.classList.remove("hidden");
+      } else {
+        configView.classList.add("hidden");
+        catalogView.classList.remove("hidden");
+        if (tab === "tv") loadM3U(state.tvUrl, "TV en Vivo");
+        if (tab === "movies") {
+          if (state.movieUrl) loadM3U(state.movieUrl, "Películas");
+          else loadInternetArchiveMovies();
+        }
+      }
+    }
+
+    function parseM3U(text) {
+      var lines = text.split(/\r?\n/);
+      var list = [];
+      var meta = null;
+
+      for (var i = 0; i < lines.length; i++) {
+        var line = lines[i].trim();
+        if (!line) continue;
+
+        if (line.indexOf("#EXTINF:") === 0) {
+          var commaIdx = line.lastIndexOf(",");
+          var name = commaIdx !== -1 ? line.slice(commaIdx + 1).trim() : "Sin título";
+          var logoMatch = line.match(/tvg-logo="([^"]*)"/i);
+          var groupMatch = line.match(/group-title="([^"]*)"/i);
+          meta = {
+            title: name || "Canal",
+            logo: logoMatch ? logoMatch[1] : "",
+            sub: groupMatch ? groupMatch[1] : "TV"
+          };
+        } else if (line.charAt(0) !== "#") {
+          if (meta && (line.indexOf("http") === 0)) {
+            list.push({
+              title: meta.title,
+              logo: meta.logo,
+              sub: meta.sub,
+              url: line,
+              type: "direct"
+            });
+          }
+          meta = null;
+        }
+      }
+      return list;
+    }
+
+    function loadM3U(url, label) {
+      state.items = [];
+      gridEl.innerHTML = "";
+      infoText.textContent = "Cargando " + label + "...";
+      pageText.textContent = "1 / 1";
+
+      fetch(url)
+        .then(function(res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          return res.text();
+        })
+        .then(function(text) {
+          state.items = parseM3U(text);
+          renderPage();
+        })
+        .catch(function(err) {
+          infoText.textContent = "No se pudo cargar la lista (" + err.message + ")";
+        });
+    }
+
+    function loadInternetArchiveMovies() {
+      state.items = [];
+      gridEl.innerHTML = "";
+      infoText.textContent = "Cargando películas libres (Internet Archive)...";
+      pageText.textContent = "1 / 1";
+
+      var apiUrl = "https://archive.org/advancedsearch.php?q=collection%3Afeature_films+AND+mediatype%3Amovies+AND+format%3A%22MPEG4%22&fl%5B%5D=identifier,title,year&sort%5B%5D=downloads+desc&rows=60&page=1&output=json";
+
+      fetch(apiUrl)
+        .then(function(res) { return res.json(); })
+        .then(function(data) {
+          var docs = (data && data.response && data.response.docs) ? data.response.docs : [];
+          state.items = docs.map(function(doc) {
+            return {
+              title: doc.title || doc.identifier,
+              logo: "https://archive.org/services/img/" + doc.identifier,
+              sub: doc.year ? ("Año " + doc.year) : "Cine clásico",
+              identifier: doc.identifier,
+              type: "archive"
+            };
+          });
+          renderPage();
+        })
+        .catch(function() {
+          infoText.textContent = "No se pudo conectar con Internet Archive. Puedes poner tu propia lista M3U en 'Listas'.";
+        });
+    }
+
+    function renderPage() {
+      gridEl.innerHTML = "";
+      var total = state.items.length;
+      var totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+      if (state.page >= totalPages) state.page = totalPages - 1;
+      if (state.page < 0) state.page = 0;
+
+      var start = state.page * PAGE_SIZE;
+      var slice = state.items.slice(start, start + PAGE_SIZE);
+
+      infoText.textContent = total + " elementos disponibles";
+      pageText.textContent = (state.page + 1) + " / " + totalPages;
+
+      if (slice.length === 0) {
+        gridEl.innerHTML = "<p style='color:#8b949e;font-size:18px;'>No hay elementos en esta lista.</p>";
+        return;
+      }
+
+      for (var i = 0; i < slice.length; i++) {
+        (function(item) {
+          var card = document.createElement("div");
+          card.className = "card focusable";
+          card.tabIndex = 0;
+
+          var thumb = document.createElement("div");
+          thumb.className = "thumb";
+          if (item.logo) {
+            var img = document.createElement("img");
+            img.src = item.logo;
+            img.loading = "lazy";
+            img.onerror = function() {
+              this.parentNode.textContent = state.tab === "tv" ? "📺" : "🎬";
+            };
+            thumb.appendChild(img);
+          } else {
+            thumb.textContent = state.tab === "tv" ? "📺" : "🎬";
+          }
+
+          var title = document.createElement("div");
+          title.className = "card-title";
+          title.textContent = item.title;
+
+          var sub = document.createElement("div");
+          sub.className = "card-sub";
+          sub.textContent = item.sub || "";
+
+          card.appendChild(thumb);
+          card.appendChild(title);
+          card.appendChild(sub);
+
+          card.addEventListener("click", function() { openItem(item, card); });
+          gridEl.appendChild(card);
+        })(slice[i]);
+      }
+    }
+
+    function openItem(item, sourceEl) {
+      state.lastFocused = sourceEl;
+      playerOverlay.style.display = "block";
+      hudTitle.textContent = item.title;
+      hudStatus.textContent = "Cargando video...";
+      showHud();
+      document.getElementById("btnClosePlayer").focus();
+
+      if (item.type === "archive") {
+        fetch("https://archive.org/metadata/" + item.identifier)
+          .then(function(res) { return res.json(); })
+          .then(function(meta) {
+            var files = meta.files || [];
+            var mp4 = null;
+            for (var i = 0; i < files.length; i++) {
+              if (files[i].name && /\.mp4$/i.test(files[i].name)) {
+                mp4 = files[i].name;
+                break;
+              }
+            }
+            if (!mp4) throw new Error("Sin MP4");
+            playStream("https://archive.org/download/" + item.identifier + "/" + encodeURIComponent(mp4));
+          })
+          .catch(function() {
+            hudStatus.textContent = "No se encontró formato MP4 compatible.";
+          });
+      } else {
+        playStream(item.url);
+      }
+    }
+
+    function destroyHls() {
+      if (state.hls) {
+        state.hls.destroy();
+        state.hls = null;
+      }
+      videoEl.pause();
+      videoEl.removeAttribute("src");
+      videoEl.load();
+    }
+
+    function playStream(url) {
+      destroyHls();
+      var isHls = url.indexOf(".m3u8") !== -1;
+
+      if (isHls && window.Hls && Hls.isSupported()) {
+        state.hls = new Hls({
+          enableWorker: false,
+          maxBufferLength: 15,
+          maxMaxBufferLength: 30
+        });
+        state.hls.loadSource(url);
+        state.hls.attachMedia(videoEl);
+        state.hls.on(Hls.Events.MANIFEST_PARSED, function() {
+          hudStatus.textContent = "En reproducción";
+          videoEl.play().catch(function() {});
+        });
+        state.hls.on(Hls.Events.ERROR, function(e, data) {
+          if (data && data.fatal) {
+            hudStatus.textContent = "Canal no disponible o bloqueado por CORS";
+          }
+        });
+      } else {
+        videoEl.src = url;
+        videoEl.onplaying = function() { hudStatus.textContent = "En reproducción"; };
+        videoEl.onerror = function() { hudStatus.textContent = "Error al reproducir este enlace"; };
+        videoEl.play().catch(function() {});
+      }
+    }
+
+    function closePlayer() {
+      destroyHls();
+      playerOverlay.style.display = "none";
+      if (state.lastFocused) state.lastFocused.focus();
+    }
+
+    function showHud() {
+      hudEl.classList.remove("hidden");
+      clearTimeout(state.hudTimer);
+      state.hudTimer = setTimeout(function() {
+        if (playerOverlay.style.display === "block") {
+          hudEl.classList.add("hidden");
+        }
+      }, 4000);
+    }
+
+    // Eventos de botones
+    document.getElementById("tabTv").addEventListener("click", function() { setActiveTab("tv"); });
+    document.getElementById("tabMovies").addEventListener("click", function() { setActiveTab("movies"); });
+    document.getElementById("tabConfig").addEventListener("click", function() { setActiveTab("config"); });
+    document.getElementById("btnClosePlayer").addEventListener("click", closePlayer);
+
+    document.getElementById("btnPrev").addEventListener("click", function() {
+      if (state.page > 0) { state.page--; renderPage(); }
+    });
+    document.getElementById("btnNext").addEventListener("click", function() {
+      var totalPages = Math.max(1, Math.ceil(state.items.length / PAGE_SIZE));
+      if (state.page + 1 < totalPages) { state.page++; renderPage(); }
+    });
+
+    var presetBtns = document.querySelectorAll(".preset-btn");
+    for (var p = 0; p < presetBtns.length; p++) {
+      presetBtns[p].addEventListener("click", function() {
+        document.getElementById("tvUrlInput").value = this.getAttribute("data-url");
+      });
+    }
+
+    document.getElementById("btnSaveConfig").addEventListener("click", function() {
+      state.tvUrl = document.getElementById("tvUrlInput").value.trim() || DEFAULT_TV_M3U;
+      state.movieUrl = document.getElementById("movieUrlInput").value.trim();
+      localStorage.setItem("tv_m3u", state.tvUrl);
+      localStorage.setItem("movie_m3u", state.movieUrl);
+      setActiveTab("tv");
+    });
+
+    // Navegación espacial con el control remoto (D-Pad)
+    document.addEventListener("keydown", function(e) {
+      var key = e.keyCode || e.which;
+
+      // Si el reproductor está abierto
+      if (playerOverlay.style.display === "block") {
+        showHud();
+        if (key === 8 || key === 27 || key === 461 || key === 10009) {
+          e.preventDefault();
+          closePlayer();
+        } else if (key === 13) {
+          e.preventDefault();
+          if (videoEl.paused) videoEl.play(); else videoEl.pause();
+        }
+        return;
+      }
+
+      if (key === 13 && document.activeElement && document.activeElement.tagName !== "INPUT") {
+        e.preventDefault();
+        document.activeElement.click();
+        return;
+      }
+
+      if (key >= 37 && key <= 40) {
+        if (document.activeElement && document.activeElement.tagName === "INPUT" && (key === 37 || key === 39)) {
+          return;
+        }
+        e.preventDefault();
+        moveFocus(key);
+      }
+    });
+
+    function moveFocus(keyCode) {
+      var focusables = Array.prototype.slice.call(document.querySelectorAll(".focusable")).filter(function(el) {
+        return el.offsetParent !== null && el.closest("#playerOverlay") === null;
+      });
+      if (!focusables.length) return;
+
+      var current = document.activeElement;
+      if (focusables.indexOf(current) === -1) {
+        focusables[0].focus();
+        return;
+      }
+
+      var rect = current.getBoundingClientRect();
+      var cx = rect.left + rect.width / 2;
+      var cy = rect.top + rect.height / 2;
+      var best = null;
+      var bestDist = Infinity;
+
+      for (var i = 0; i < focusables.length; i++) {
+        var el = focusables[i];
+        if (el === current) continue;
+        var r = el.getBoundingClientRect();
+        var ex = r.left + r.width / 2;
+        var ey = r.top + r.height / 2;
+        var dx = ex - cx;
+        var dy = ey - cy;
+
+        var valid = false;
+        if (keyCode === 37 && dx < -10) valid = true; // Izquierda
+        if (keyCode === 39 && dx > 10)  valid = true; // Derecha
+        if (keyCode === 38 && dy < -10) valid = true; // Arriba
+        if (keyCode === 40 && dy > 10)  valid = true; // Abajo
+        if (!valid) continue;
+
+        // Prioriza alineación en el eje correspondiente
+        var dist = (keyCode === 37 || keyCode === 39)
+          ? Math.abs(dx) + Math.abs(dy) * 2.5
+          : Math.abs(dy) + Math.abs(dx) * 2.5;
+
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = el;
+        }
+      }
+
+      if (best) {
+        best.focus();
+        try { best.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (err) {}
+      }
+    }
+
+    // Inicio
+    setActiveTab("tv");
+    document.getElementById("tabTv").focus();
+  </script>
+</body>
+</html>
